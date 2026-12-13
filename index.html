@@ -1,0 +1,414 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>テトリス</title>
+<style>
+  body {
+    margin: 0;
+    min-height: 100vh;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    background: #1a1a2e;
+    font-family: sans-serif;
+  }
+  h1 { color: #eee; font-size: 18px; font-weight: normal; margin-bottom: 4px; }
+  #score { color: #eee; font-size: 20px; margin-bottom: 12px; }
+  canvas {
+    background: #000;
+    border: 2px solid #444;
+    border-radius: 4px;
+  }
+  .side {
+    display: flex;
+    align-items: flex-start;
+    gap: 12px;
+  }
+  .board-wrap { position: relative; }
+  .next-wrap {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+  }
+  #next-label { color: #eee; font-size: 14px; margin-bottom: 6px; }
+  #next {
+    background: #000;
+    border: 2px solid #444;
+    border-radius: 4px;
+  }
+  #overlay {
+    display: none;
+    position: absolute;
+    inset: 0;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    background: rgba(0, 0, 0, 0.75);
+    border-radius: 4px;
+    color: #fff;
+  }
+  #overlay p { margin: 0 0 8px; font-size: 22px; }
+  #overlay .hint { margin-top: 10px; font-size: 14px; color: #bbb; }
+  #overlay button {
+    margin-top: 8px;
+    font-size: 16px;
+    padding: 10px 18px;
+    border: 1px solid #444;
+    border-radius: 6px;
+    background: #2c2c4a;
+    color: #eee;
+    cursor: pointer;
+  }
+  .controls {
+    display: flex;
+    gap: 12px;
+    margin-top: 16px;
+  }
+  .controls button {
+    min-width: 60px;
+    min-height: 60px;
+    font-size: 22px;
+    padding: 10px 14px;
+    border: 1px solid #444;
+    border-radius: 6px;
+    background: #2c2c4a;
+    color: #eee;
+    cursor: pointer;
+    /* スマホ: ダブルタップによるズームを防ぐ */
+    touch-action: manipulation;
+    /* 長押しで文字選択・メニューが出ないようにする */
+    user-select: none;
+    -webkit-user-select: none;
+    -webkit-touch-callout: none;
+  }
+  .controls button:active {
+    background: #3a3a5e;
+  }
+</style>
+<link rel="manifest" href="manifest.json">
+</head>
+<body>
+<h1>テトリス</h1>
+<div id="score">スコア: 0</div>
+<div class="side">
+  <div class="board-wrap">
+    <canvas id="board"></canvas>
+    <div id="overlay">
+      <p>ゲームオーバー</p>
+      <p id="final-score"></p>
+      <button id="btn-restart">もう一度遊ぶ</button>
+      <p class="hint">Enterキーでもう一度遊ぶ</p>
+    </div>
+  </div>
+  <div class="next-wrap">
+    <div id="next-label">NEXT</div>
+    <canvas id="next"></canvas>
+  </div>
+</div>
+<div class="controls">
+  <button id="btn-left" aria-label="左に動かす">←</button>
+  <button id="btn-right" aria-label="右に動かす">→</button>
+  <button id="btn-rotate" aria-label="回転する">回転</button>
+  <button id="btn-down" aria-label="下に落とす">↓</button>
+</div>
+<script>
+const COLS = 10;
+const ROWS = 20;
+// 1マスのサイズ(px)。最大30px、画面（スマホ縦長含む）に収まるよう自動で縮小
+let SIZE = 30;
+let NS = 22; // NEXT枠のマスサイズ（起動時にfitToScreen()で画面に合わせて上書きされる）
+const DROP_MS = 500;    // 0.5秒で1マス下に落ちる
+
+const canvas = document.getElementById('board');
+const ctx = canvas.getContext('2d');
+
+// ---- 盤面（落下したブロックの置き場）----
+const grid = Array.from({ length: ROWS }, () => Array(COLS).fill(null));
+
+// ---- 7種類のブロック ----
+// cells: [x, y] のペア。色は公式風の配色。
+const SHAPES = [
+  { cells: [[0,0],[1,0],[2,0],[3,0]], color: '#31c7ef' }, // I
+  { cells: [[0,0],[1,0],[0,1],[1,1]], color: '#f6c800' }, // O
+  { cells: [[1,0],[0,1],[1,1],[2,1]], color: '#9b5cf5' }, // T
+  { cells: [[1,0],[2,0],[0,1],[1,1]], color: '#59d445' }, // S
+  { cells: [[0,0],[1,0],[1,1],[2,1]], color: '#ef4b4b' }, // Z
+  { cells: [[0,0],[0,1],[1,1],[2,1]], color: '#f0862b' }, // J
+  { cells: [[2,0],[0,1],[1,1],[2,1]], color: '#4a69f5' }, // L
+];
+
+let piece = null;
+let lastDrop = 0;
+let score = 0;
+let gameOver = false;
+let nextPiece = randomShape();
+const scoreEl = document.getElementById('score');
+const overlay = document.getElementById('overlay');
+
+// NEXT表示
+const nextCanvas = document.getElementById('next');
+const nctx = nextCanvas.getContext('2d');
+
+// 新しいブロックを中央付近の上部から出現させる
+function randomShape() {
+  return SHAPES[Math.floor(Math.random() * SHAPES.length)];
+}
+
+function spawnPiece() {
+  piece = {
+    cells: nextPiece.cells.map(c => [...c]),
+    color: nextPiece.color,
+    x: 3,
+    y: 0,
+  };
+
+  // 一番上まで積もって出現できない場合はゲームオーバー
+  if (collides(piece.cells, piece.x, piece.y)) {
+    endGame();
+    return;
+  }
+
+  // NEXTブロックを新しいものと交換
+  nextPiece = randomShape();
+  drawNext();
+}
+
+// cells を (x, y) の位置に置いたとき、壁や盤面と衝突するか
+function collides(cells, x, y) {
+  return cells.some(([cx, cy]) => {
+    const gx = x + cx;
+    const gy = y + cy;
+    if (gx < 0 || gx >= COLS || gy >= ROWS) return true;
+    if (gy >= 0 && grid[gy][gx]) return true;
+    return false;
+  });
+}
+
+// 落下中のブロックを盤面に確定する
+function lockPiece() {
+  for (const [cx, cy] of piece.cells) {
+    grid[piece.y + cy][piece.x + cx] = piece.color;
+  }
+  clearLines();
+}
+
+// 埋まった行を消してスコアを加算する
+function clearLines() {
+  const remaining = grid.filter(row => row.some(v => v === null));
+  const cleared = ROWS - remaining.length;
+  if (cleared === 0) return;
+
+  while (remaining.length < ROWS) {
+    remaining.unshift(Array(COLS).fill(null));
+  }
+  grid.splice(0, ROWS, ...remaining);
+
+  score += [0, 100, 300, 500, 800][cleared];
+  scoreEl.textContent = `スコア: ${score}`;
+}
+
+// ---- 操作 ----
+function tryMove(dx, dy) {
+  if (gameOver) return false;
+  if (!collides(piece.cells, piece.x + dx, piece.y + dy)) {
+    piece.x += dx;
+    piece.y += dy;
+    return true;
+  }
+  return false;
+}
+
+function rotatePiece() {
+  if (gameOver) return;
+  // 外接矩形の中で90°時計回りに回転。壁に当たったら左右に寄せながら試す
+  const h = Math.max(...piece.cells.map(c => c[1])) + 1;
+  const rotated = piece.cells.map(([x, y]) => [h - 1 - y, x]);
+
+  for (const kick of [0, -1, 1, -2, 2]) {
+    if (!collides(rotated, piece.x + kick, piece.y)) {
+      piece.cells = rotated;
+      piece.x += kick;
+      return;
+    }
+  }
+}
+
+function stepDown() {
+  if (gameOver) return;
+  if (!tryMove(0, 1)) {
+    lockPiece();
+    spawnPiece();
+    lastDrop = performance.now(); // 新しいブロックの落下をリセット
+  }
+}
+
+// キーボード操作
+document.addEventListener('keydown', (e) => {
+  // ゲームオーバー中はEnterかスペースでリスタート
+  if (gameOver && (e.key === 'Enter' || e.key === ' ')) {
+    restart();
+    e.preventDefault();
+    return;
+  }
+  switch (e.key) {
+    case 'ArrowLeft': tryMove(-1, 0); break;
+    case 'ArrowRight': tryMove(1, 0); break;
+    case 'ArrowDown': stepDown(); break;
+    case 'ArrowUp': rotatePiece(); break;
+    default: return;
+  }
+  e.preventDefault();
+});
+
+// 画面下のボタン（マウス・スマホのタッチの両方で pointerdown/pointerup を使う）
+const REPEAT_DELAY = 300; // 押しっぱなしで連続動作が始まるまでの待ち時間(ms)
+const REPEAT_MS = 100;    // 連続動作の間隔(ms)
+
+// 押している間だけ繰り返し動くボタン（←・→・↓）
+function setupRepeatButton(id, action) {
+  const btn = document.getElementById(id);
+  let delayTimer = null;
+  let repeatTimer = null;
+
+  const stop = () => {
+    if (delayTimer !== null) { clearTimeout(delayTimer); delayTimer = null; }
+    if (repeatTimer !== null) { clearInterval(repeatTimer); repeatTimer = null; }
+  };
+
+  btn.addEventListener('pointerdown', () => {
+    action(); // 押した瞬間に1回
+    stop();
+    delayTimer = setTimeout(() => {
+      delayTimer = null;
+      repeatTimer = setInterval(action, REPEAT_MS); // 0.3秒後に連続開始
+    }, REPEAT_DELAY);
+  });
+  ['pointerup', 'pointercancel', 'pointerleave'].forEach((ev) => {
+    btn.addEventListener(ev, stop); // 離したら止まる
+  });
+  // スマホの長押しメニューが出ないようにする
+  btn.addEventListener('contextmenu', (e) => e.preventDefault());
+}
+
+setupRepeatButton('btn-left', () => tryMove(-1, 0));
+setupRepeatButton('btn-right', () => tryMove(1, 0));
+setupRepeatButton('btn-down', stepDown);
+
+// 回転は1回押すたびに1回だけ
+document.getElementById('btn-rotate').addEventListener('pointerdown', rotatePiece);
+document.getElementById('btn-rotate').addEventListener('contextmenu', (e) => e.preventDefault());
+
+// ---- ゲームオーバー／リスタート ----
+function endGame() {
+  gameOver = true;
+  document.getElementById('final-score').textContent = `最終スコア: ${score}`;
+  overlay.style.display = 'flex';
+}
+
+function restart() {
+  grid.forEach(row => row.fill(null));
+  score = 0;
+  scoreEl.textContent = 'スコア: 0';
+  gameOver = false;
+  overlay.style.display = 'none';
+  spawnPiece();
+  lastDrop = performance.now();
+}
+
+document.getElementById('btn-restart').addEventListener('click', restart);
+
+// NEXT枠に次のブロックを描画する
+function drawNext() {
+  nextCanvas.width = 4 * NS;
+  nextCanvas.height = 4 * NS;
+
+  const xs = nextPiece.cells.map(c => c[0]);
+  const ys = nextPiece.cells.map(c => c[1]);
+  const w = Math.max(...xs) - Math.min(...xs) + 1;
+  const h = Math.max(...ys) - Math.min(...ys) + 1;
+  const offX = Math.floor((4 - w) / 2) - Math.min(...xs);
+  const offY = Math.floor((4 - h) / 2) - Math.min(...ys);
+
+  for (const [cx, cy] of nextPiece.cells) {
+    nctx.fillStyle = nextPiece.color;
+    nctx.fillRect((offX + cx) * NS + 1, (offY + cy) * NS + 1, NS - 2, NS - 2);
+  }
+}
+
+function drawCell(x, y, color) {
+  ctx.fillStyle = color;
+  ctx.fillRect(x * SIZE + 1, y * SIZE + 1, SIZE - 2, SIZE - 2);
+}
+
+function draw() {
+  ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+  // 盤面（確定したブロック）
+  for (let y = 0; y < ROWS; y++) {
+    for (let x = 0; x < COLS; x++) {
+      if (grid[y][x]) drawCell(x, y, grid[y][x]);
+    }
+  }
+
+  // 落下中のブロック
+  for (const [cx, cy] of piece.cells) {
+    drawCell(piece.x + cx, piece.y + cy, piece.color);
+  }
+
+  // 枠線
+  ctx.strokeStyle = '#222';
+  ctx.lineWidth = 1;
+  for (let x = 1; x < COLS; x++) {
+    ctx.beginPath();
+    ctx.moveTo(x * SIZE, 0);
+    ctx.lineTo(x * SIZE, canvas.height);
+    ctx.stroke();
+  }
+  for (let y = 1; y < ROWS; y++) {
+    ctx.beginPath();
+    ctx.moveTo(0, y * SIZE);
+    ctx.lineTo(canvas.width, y * SIZE);
+    ctx.stroke();
+  }
+}
+
+// ---- メインループ ----
+function step(now) {
+  if (!gameOver && now - lastDrop >= DROP_MS) {
+    if (!collides(piece.cells, piece.x, piece.y + 1)) {
+      piece.y++;
+    } else {
+      lockPiece();
+      spawnPiece();
+    }
+    lastDrop = now;
+  }
+  draw();
+  requestAnimationFrame(step);
+}
+
+// 画面の幅・高さに合わせて盤面の大きさを自動で決める
+// 縦の予算：タイトル+スコア+ボタンの高さ分（余裕を含む）を引く
+// 横の予算：盤面10列 + NEXT枠約3列 + 間隔
+function fitToScreen() {
+  SIZE = Math.max(16, Math.min(30,
+    Math.floor((window.innerHeight - 170) / ROWS),
+    Math.floor((window.innerWidth - 20) / (COLS + 3))));
+  NS = Math.floor(SIZE * 0.75);
+  canvas.width = COLS * SIZE;
+  canvas.height = ROWS * SIZE;
+  drawNext();
+  draw();
+}
+spawnPiece();
+fitToScreen();
+requestAnimationFrame(step);
+// 画面を回転させたり、ウィンドウの大きさが変わったりしたときも再計算する
+window.addEventListener('resize', fitToScreen);
+</script>
+<script>if ('serviceWorker' in navigator) { navigator.serviceWorker.register('sw.js'); }</script>
+</body>
+</html>
