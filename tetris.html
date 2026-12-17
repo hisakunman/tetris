@@ -16,7 +16,8 @@
     font-family: sans-serif;
   }
   h1 { color: #eee; font-size: 18px; font-weight: normal; margin-bottom: 4px; }
-  #score { color: #eee; font-size: 20px; margin-bottom: 12px; }
+  #score { color: #eee; font-size: 20px; margin-bottom: 4px; }
+  #level-info { color: #eee; font-size: 14px; margin-bottom: 8px; }
   canvas {
     background: #000;
     border: 2px solid #444;
@@ -98,6 +99,7 @@
 <body>
 <h1>テトリス</h1>
 <div id="score">スコア: 0</div>
+<div id="level-info">レベル: <span id="level">1</span> 消した列数: <span id="lines">0</span></div>
 <div class="side">
   <div class="board-wrap">
     <canvas id="board"></canvas>
@@ -149,9 +151,13 @@ const SHAPES = [
 let piece = null;
 let lastDrop = 0;
 let score = 0;
+let level = 1;
+let lines = 0;
 let gameOver = false;
 let nextPiece = randomShape();
 const scoreEl = document.getElementById('score');
+const levelEl = document.getElementById('level');
+const linesEl = document.getElementById('lines');
 const overlay = document.getElementById('overlay');
 
 // NEXT表示
@@ -214,6 +220,16 @@ function clearLines() {
 
   score += [0, 100, 300, 500, 800][cleared];
   scoreEl.textContent = `スコア: ${score}`;
+
+  lines += cleared;
+  level = Math.floor(lines / 10) + 1;
+  levelEl.textContent = level;
+  linesEl.textContent = lines;
+}
+
+// レベルが上がると落下間隔を短くする（最低100ms）
+function dropInterval() {
+  return Math.max(100, DROP_MS - (level - 1) * 40);
 }
 
 // ---- 操作 ----
@@ -332,6 +348,10 @@ function restart() {
   grid.forEach(row => row.fill(null));
   score = 0;
   scoreEl.textContent = 'スコア: 0';
+  level = 1;
+  lines = 0;
+  levelEl.textContent = level;
+  linesEl.textContent = lines;
   gameOver = false;
   overlay.style.display = 'none';
   spawnPiece();
@@ -408,7 +428,7 @@ function draw() {
 
 // ---- メインループ ----
 function step(now) {
-  if (!gameOver && now - lastDrop >= DROP_MS) {
+  if (!gameOver && now - lastDrop >= dropInterval()) {
     if (!collides(piece.cells, piece.x, piece.y + 1)) {
       piece.y++;
     } else {
@@ -426,7 +446,7 @@ function step(now) {
 // 横の予算：盤面10列 + NEXT枠約3列 + 間隔
 function fitToScreen() {
   SIZE = Math.max(16, Math.min(30,
-    Math.floor((window.innerHeight - 170) / ROWS),
+    Math.floor((window.innerHeight - 195) / ROWS),
     Math.floor((window.innerWidth - 20) / (COLS + 3))));
   NS = Math.floor(SIZE * 0.75);
   canvas.width = COLS * SIZE;
