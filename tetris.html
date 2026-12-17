@@ -17,7 +17,8 @@
   }
   h1 { color: #eee; font-size: 18px; font-weight: normal; margin-bottom: 4px; }
   #score { color: #eee; font-size: 20px; margin-bottom: 4px; }
-  #level-info { color: #eee; font-size: 14px; margin-bottom: 8px; }
+  #level-info { color: #eee; font-size: 14px; margin-bottom: 2px; }
+  #hiscore-info { color: #ffd54a; font-size: 14px; margin-bottom: 8px; }
   canvas {
     background: #000;
     border: 2px solid #444;
@@ -105,6 +106,7 @@
 <h1>テトリス</h1>
 <div id="score">スコア: 0</div>
 <div id="level-info">レベル: <span id="level">1</span> 消した列数: <span id="lines">0</span></div>
+<div id="hiscore-info">ハイスコア: <span id="hiscore">0</span></div>
 <div class="side">
   <div class="board-wrap">
     <canvas id="board"></canvas>
@@ -166,6 +168,7 @@ const HS_KEY = 'tetris-highscores';
 const HS_MAX = 5;
 let pendingEntry = null; // 名前を登録待ちの一覧要素
 let currentScores = [];   // 表示中のハイスコア一覧
+let bestStored = 0;       // 保存されている1位の点数
 
 // ハイスコア一覧を読み込む（不正なデータは除外し、スコア順・先頭HS_MAX件）
 function loadScores() {
@@ -200,6 +203,18 @@ function renderScores(list) {
     li.textContent = `${name} ${entry.score}点`;
     ol.appendChild(li);
   }
+}
+
+// 画面上部のハイスコア表示（保存値と現スコアの大きいほうを示す）
+function updateHiScore() {
+  document.getElementById('hiscore').textContent = Math.max(bestStored, score);
+}
+
+// 保存されている1位の点数を読み直して表示を更新する
+function refreshBest() {
+  const list = loadScores();
+  bestStored = list.length ? list[0].score : 0;
+  updateHiScore();
 }
 
 const scoreEl = document.getElementById('score');
@@ -282,6 +297,7 @@ function clearLines() {
 
   score += [0, 100, 300, 500, 800][cleared];
   scoreEl.textContent = `スコア: ${score}`;
+  updateHiScore();
 
   lines += cleared;
   level = Math.floor(lines / 10) + 1;
@@ -421,6 +437,9 @@ function endGame() {
   }
   currentScores = list;
   renderScores(list);
+  // 保存に失敗しても表示は正しくなるよう、保存済みの list ではなく list から1位を取る
+  bestStored = list.length ? list[0].score : 0;
+  updateHiScore();
   nameEntry.style.display = pendingEntry !== null ? 'flex' : 'none';
   if (pendingEntry !== null) nameInput.value = '';
 
@@ -441,6 +460,7 @@ function restart() {
   nameEntry.style.display = 'none';
   spawnPiece();
   lastDrop = performance.now();
+  updateHiScore();
 }
 
 document.getElementById('btn-restart').addEventListener('click', restart);
@@ -544,7 +564,7 @@ function step(now) {
 // 横の予算：盤面10列 + NEXT枠約3列 + 間隔
 function fitToScreen() {
   SIZE = Math.max(16, Math.min(30,
-    Math.floor((window.innerHeight - 195) / ROWS),
+    Math.floor((window.innerHeight - 215) / ROWS),
     Math.floor((window.innerWidth - 20) / (COLS + 3))));
   NS = Math.floor(SIZE * 0.75);
   canvas.width = COLS * SIZE;
@@ -552,6 +572,7 @@ function fitToScreen() {
   drawNext();
   draw();
 }
+refreshBest();
 spawnPiece();
 fitToScreen();
 requestAnimationFrame(step);
