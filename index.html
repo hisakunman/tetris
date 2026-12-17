@@ -271,6 +271,13 @@ btnPause.addEventListener('click', () => {
   btnPause.blur(); // フォーカスが残ってスペースやEnterで再び押されないように
 });
 
+// タブ等非表示にされたときだけ自動ポーズする（復帰時は勝手に再開しない）
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden && !gameOver && pendingEntry === null && !paused) {
+    setPaused(true);
+  }
+});
+
 // 名前登録（pendingEntry があれば名前を確定して保存・表示する）
 function registerName() {
   if (pendingEntry === null) return;
