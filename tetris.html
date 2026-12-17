@@ -16,7 +16,29 @@
     font-family: sans-serif;
   }
   h1 { color: #eee; font-size: 18px; font-weight: normal; margin-bottom: 4px; }
-  #score { color: #eee; font-size: 20px; margin-bottom: 4px; }
+  #score-row { display: flex; align-items: center; gap: 10px; margin-bottom: 4px; }
+  #score { color: #eee; font-size: 20px; margin-bottom: 0; }
+  #btn-pause {
+    font-size: 13px;
+    padding: 3px 8px;
+    border: 1px solid #444;
+    border-radius: 6px;
+    background: #2c2c4a;
+    color: #eee;
+    cursor: pointer;
+    touch-action: manipulation;
+  }
+  #pause-overlay {
+    display: none;
+    position: absolute;
+    inset: 0;
+    align-items: center;
+    justify-content: center;
+    background: rgba(0, 0, 0, 0.6);
+    color: #fff;
+    font-size: 22px;
+    border-radius: 4px;
+  }
   #level-info { color: #eee; font-size: 14px; margin-bottom: 2px; }
   #hiscore-info { color: #ffd54a; font-size: 14px; margin-bottom: 8px; }
   canvas {
@@ -104,12 +126,13 @@
 </head>
 <body>
 <h1>テトリス</h1>
-<div id="score">スコア: 0</div>
+<div id="score-row"><div id="score">スコア: 0</div><button id="btn-pause" aria-label="一時停止">一時停止</button></div>
 <div id="level-info">レベル: <span id="level">1</span> 消した列数: <span id="lines">0</span></div>
 <div id="hiscore-info">ハイスコア: <span id="hiscore">0</span></div>
 <div class="side">
   <div class="board-wrap">
     <canvas id="board"></canvas>
+    <div id="pause-overlay">一時停止中</div>
     <div id="overlay">
       <p>ゲームオーバー</p>
       <p id="final-score"></p>
@@ -163,6 +186,7 @@ let score = 0;
 let level = 1;
 let lines = 0;
 let gameOver = false;
+let paused = false;
 let nextPiece = randomShape();
 const HS_KEY = 'tetris-highscores';
 const HS_MAX = 5;
@@ -223,6 +247,28 @@ const linesEl = document.getElementById('lines');
 const overlay = document.getElementById('overlay');
 const nameEntry = document.getElementById('name-entry');
 const nameInput = document.getElementById('name-input');
+const pauseOverlay = document.getElementById('pause-overlay');
+const btnPause = document.getElementById('btn-pause');
+
+// 一時停止の切り替え表示。再開時は落下のタイマーをリセットする
+function setPaused(on) {
+  paused = on;
+  pauseOverlay.style.display = on ? 'flex' : 'none';
+  btnPause.textContent = on ? '再開' : '一時停止';
+  if (!on) lastDrop = performance.now(); // 再開直後に急に落ちないように
+}
+
+// ポーズのトグル（ゲームオーバー中・名前登録中は無効）
+function togglePause() {
+  if (gameOver) return;
+  if (pendingEntry !== null) return;
+  setPaused(!paused);
+}
+
+btnPause.addEventListener('click', () => {
+  togglePause();
+  btnPause.blur(); // フォーカスが残ってスペースやEnterで再び押されないように
+});
 
 // 名前登録（pendingEntry があれば名前を確定して保存・表示する）
 function registerName() {
@@ -312,7 +358,7 @@ function dropInterval() {
 
 // ---- 操作 ----
 function tryMove(dx, dy) {
-  if (gameOver) return false;
+  if (gameOver || paused) return false;
   if (!collides(piece.cells, piece.x + dx, piece.y + dy)) {
     piece.x += dx;
     piece.y += dy;
@@ -322,7 +368,7 @@ function tryMove(dx, dy) {
 }
 
 function rotatePiece() {
-  if (gameOver) return;
+  if (gameOver || paused) return;
   // 外接矩形の中で90°時計回りに回転。壁に当たったら左右に寄せながら試す
   const h = Math.max(...piece.cells.map(c => c[1])) + 1;
   const rotated = piece.cells.map(([x, y]) => [h - 1 - y, x]);
@@ -337,7 +383,7 @@ function rotatePiece() {
 }
 
 function stepDown() {
-  if (gameOver) return;
+  if (gameOver || paused) return;
   if (!tryMove(0, 1)) {
     lockPiece();
     spawnPiece();
@@ -347,7 +393,7 @@ function stepDown() {
 
 // ハードドロップ: スペースキーで一番下まで一気に落として確定する
 function hardDrop() {
-  if (gameOver) return;
+  if (gameOver || paused) return;
   while (!collides(piece.cells, piece.x, piece.y + 1)) piece.y++;
   lockPiece();
   spawnPiece();
@@ -358,6 +404,12 @@ function hardDrop() {
 document.addEventListener('keydown', (e) => {
   // 名前入力中はゲームのキー操作に渡さない
   if (e.target.tagName === 'INPUT') return;
+  // Pキーで一時停止／再開
+  if (e.code === 'KeyP' || e.key === 'p' || e.key === 'P') {
+    if (!e.repeat) togglePause();
+    e.preventDefault();
+    return;
+  }
   // ゲームオーバー中はEnterかスペースでリスタート（名前登録中は除く）
   if (gameOver && pendingEntry === null && (e.key === 'Enter' || e.key === ' ')) {
     restart();
@@ -458,6 +510,7 @@ function restart() {
   overlay.style.display = 'none';
   pendingEntry = null;
   nameEntry.style.display = 'none';
+  setPaused(false);
   spawnPiece();
   lastDrop = performance.now();
   updateHiScore();
@@ -546,7 +599,9 @@ function draw() {
 
 // ---- メインループ ----
 function step(now) {
-  if (!gameOver && now - lastDrop >= dropInterval()) {
+  if (paused) {
+    lastDrop = now; // 一時停止中は落下させない（タイマーだけ進めておく）
+  } else if (!gameOver && now - lastDrop >= dropInterval()) {
     if (!collides(piece.cells, piece.x, piece.y + 1)) {
       piece.y++;
     } else {
