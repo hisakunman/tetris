@@ -51,9 +51,13 @@
     border-radius: 4px;
     color: #fff;
   }
-  #overlay p { margin: 0 0 8px; font-size: 22px; }
-  #overlay #highscores { margin: 4px 0; padding-left: 24px; font-size: 14px; color: #eee; }
-  #overlay .hint { margin-top: 10px; font-size: 14px; color: #bbb; }
+  #overlay p { margin: 0 0 4px; font-size: 22px; }
+  #overlay #final-score { font-size: 18px; white-space: nowrap; }
+  #name-entry { display: none; gap: 6px; margin: 4px 0; align-items: center; }
+  #name-input { width: 6em; font-size: 16px; padding: 4px 6px; box-sizing: border-box; }
+  #overlay #name-entry button { margin-top: 0; padding: 4px 10px; white-space: nowrap; }
+  #overlay #highscores { margin: 4px 0; padding-left: 24px; font-size: 13px; color: #eee; }
+  #overlay .hint { margin-top: 4px; font-size: 14px; color: #bbb; }
   #overlay button {
     margin-top: 8px;
     font-size: 16px;
@@ -107,6 +111,7 @@
     <div id="overlay">
       <p>ゲームオーバー</p>
       <p id="final-score"></p>
+      <div id="name-entry"><input id="name-input" type="text" maxlength="6" placeholder="名前" autocomplete="off" enterkeyhint="done"><button id="btn-register">登録</button></div>
       <ol id="highscores"></ol>
       <button id="btn-restart">もう一度遊ぶ</button>
       <p class="hint">Enterキーでもう一度遊ぶ</p>
@@ -159,6 +164,8 @@ let gameOver = false;
 let nextPiece = randomShape();
 const HS_KEY = 'tetris-highscores';
 const HS_MAX = 5;
+let pendingEntry = null; // 名前を登録待ちの一覧要素
+let currentScores = [];   // 表示中のハイスコア一覧
 
 // ハイスコア一覧を読み込む（不正なデータは除外し、スコア順・先頭HS_MAX件）
 function loadScores() {
@@ -189,7 +196,8 @@ function renderScores(list) {
   ol.textContent = '';
   for (const entry of list) {
     const li = document.createElement('li');
-    li.textContent = `${entry.score}点`;
+    const name = typeof entry.name === 'string' ? entry.name : '名無し';
+    li.textContent = `${name} ${entry.score}点`;
     ol.appendChild(li);
   }
 }
@@ -198,6 +206,21 @@ const scoreEl = document.getElementById('score');
 const levelEl = document.getElementById('level');
 const linesEl = document.getElementById('lines');
 const overlay = document.getElementById('overlay');
+const nameEntry = document.getElementById('name-entry');
+const nameInput = document.getElementById('name-input');
+
+// 名前登録（pendingEntry があれば名前を確定して保存・表示する）
+function registerName() {
+  if (pendingEntry === null) return;
+  const v = nameInput.value.trim();
+  const name = [...v].slice(0, 6).join('') || '名無し';
+  pendingEntry.name = name;
+  saveScores(currentScores);
+  renderScores(currentScores);
+  pendingEntry = null;
+  nameEntry.style.display = 'none';
+  nameInput.blur();
+}
 
 // NEXT表示
 const nextCanvas = document.getElementById('next');
@@ -317,8 +340,10 @@ function hardDrop() {
 
 // キーボード操作
 document.addEventListener('keydown', (e) => {
-  // ゲームオーバー中はEnterかスペースでリスタート
-  if (gameOver && (e.key === 'Enter' || e.key === ' ')) {
+  // 名前入力中はゲームのキー操作に渡さない
+  if (e.target.tagName === 'INPUT') return;
+  // ゲームオーバー中はEnterかスペースでリスタート（名前登録中は除く）
+  if (gameOver && pendingEntry === null && (e.key === 'Enter' || e.key === ' ')) {
     restart();
     e.preventDefault();
     return;
@@ -384,12 +409,20 @@ function endGame() {
   // ハイスコア更新（スコアが0より大きいときだけ追加。保存失敗でも表示はする）
   let list = loadScores();
   if (score > 0) {
-    list = list.concat([{ score: score }])
+    const entry = { name: '名無し', score };
+    list = list.concat([entry])
       .sort((a, b) => b.score - a.score)
       .slice(0, HS_MAX);
     saveScores(list);
+    // 今回作った要素が上位5件に残っていれば名前入力を表示する
+    pendingEntry = list.includes(entry) ? entry : null;
+  } else {
+    pendingEntry = null;
   }
+  currentScores = list;
   renderScores(list);
+  nameEntry.style.display = pendingEntry !== null ? 'flex' : 'none';
+  if (pendingEntry !== null) nameInput.value = '';
 
   overlay.style.display = 'flex';
 }
@@ -404,11 +437,26 @@ function restart() {
   linesEl.textContent = lines;
   gameOver = false;
   overlay.style.display = 'none';
+  pendingEntry = null;
+  nameEntry.style.display = 'none';
   spawnPiece();
   lastDrop = performance.now();
 }
 
 document.getElementById('btn-restart').addEventListener('click', restart);
+document.getElementById('btn-register').addEventListener('click', registerName);
+
+// 名前入力のキー操作。ゲームのキー操作（Enter/スペースでリスタート等）に渡さない
+nameInput.addEventListener('keydown', (e) => {
+  e.stopPropagation();
+  if (e.key === 'Enter' && !e.isComposing) {
+    registerName();
+    e.preventDefault();
+  }
+});
+
+// 入力を確定（キーボードを閉じる）したあと、盤面の大きさを画面に合わせ直す
+nameInput.addEventListener('blur', () => fitToScreen());
 
 // NEXT枠に次のブロックを描画する
 function drawNext() {
@@ -508,7 +556,11 @@ spawnPiece();
 fitToScreen();
 requestAnimationFrame(step);
 // 画面を回転させたり、ウィンドウの大きさが変わったりしたときも再計算する
-window.addEventListener('resize', fitToScreen);
+// 名前入力中（スマホのキーボード表示でリサイズされる）は盤面を縮めない
+window.addEventListener('resize', () => {
+  if (document.activeElement === nameInput) return;
+  fitToScreen();
+});
 </script>
 </body>
 </html>
