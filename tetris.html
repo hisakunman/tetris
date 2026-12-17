@@ -64,14 +64,20 @@
   }
   .controls {
     display: flex;
-    gap: 12px;
+    gap: 8px;
     margin-top: 16px;
+    /* ボタン5つがスマホ縦画面で横一列に収まるよう幅を配分 */
+    width: 100%;
+    max-width: 460px;
+    padding: 0 8px;
+    box-sizing: border-box;
   }
   .controls button {
-    min-width: 60px;
+    flex: 1 1 0;
+    min-width: 0;
     min-height: 60px;
-    font-size: 22px;
-    padding: 10px 14px;
+    font-size: 20px;
+    padding: 10px 6px;
     border: 1px solid #444;
     border-radius: 6px;
     background: #2c2c4a;
@@ -112,6 +118,7 @@
   <button id="btn-right" aria-label="右に動かす">→</button>
   <button id="btn-rotate" aria-label="回転する">回転</button>
   <button id="btn-down" aria-label="下に落とす">↓</button>
+  <button id="btn-drop" aria-label="ハードドロップ">落下</button>
 </div>
 <script>
 const COLS = 10;
@@ -309,6 +316,10 @@ setupRepeatButton('btn-down', stepDown);
 // 回転は1回押すたびに1回だけ
 document.getElementById('btn-rotate').addEventListener('pointerdown', rotatePiece);
 document.getElementById('btn-rotate').addEventListener('contextmenu', (e) => e.preventDefault());
+
+// 落下（ハードドロップ）は1回押すたびに1回だけ。スペースキーと同じ動作
+document.getElementById('btn-drop').addEventListener('pointerdown', hardDrop);
+document.getElementById('btn-drop').addEventListener('contextmenu', (e) => e.preventDefault());
 
 // ---- ゲームオーバー／リスタート ----
 function endGame() {
