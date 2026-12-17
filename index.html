@@ -245,6 +245,15 @@ function stepDown() {
   }
 }
 
+// ハードドロップ: スペースキーで一番下まで一気に落として確定する
+function hardDrop() {
+  if (gameOver) return;
+  while (!collides(piece.cells, piece.x, piece.y + 1)) piece.y++;
+  lockPiece();
+  spawnPiece();
+  lastDrop = performance.now(); // 新しいブロックの落下をリセット
+}
+
 // キーボード操作
 document.addEventListener('keydown', (e) => {
   // ゲームオーバー中はEnterかスペースでリスタート
@@ -258,6 +267,7 @@ document.addEventListener('keydown', (e) => {
     case 'ArrowRight': tryMove(1, 0); break;
     case 'ArrowDown': stepDown(); break;
     case 'ArrowUp': rotatePiece(); break;
+    case ' ': hardDrop(); break;
     default: return;
   }
   e.preventDefault();
@@ -351,6 +361,17 @@ function draw() {
     for (let x = 0; x < COLS; x++) {
       if (grid[y][x]) drawCell(x, y, grid[y][x]);
     }
+  }
+
+  // ゴースト（今のブロックの着地位置を薄く表示）
+  if (!gameOver) {
+    let ghostY = piece.y;
+    while (!collides(piece.cells, piece.x, ghostY + 1)) ghostY++;
+    ctx.globalAlpha = 0.25;
+    for (const [cx, cy] of piece.cells) {
+      drawCell(piece.x + cx, ghostY + cy, piece.color);
+    }
+    ctx.globalAlpha = 1;
   }
 
   // 落下中のブロック

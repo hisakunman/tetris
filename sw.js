@@ -1,5 +1,5 @@
 // サービスワーカー：初回訪問時にアプリのファイルをキャッシュし、オフラインでも提供します
-const CACHE_NAME = 'tetris-v1';
+const CACHE_NAME = 'tetris-v2';
 const FILES_TO_CACHE = [
   'index.html',
   'manifest.json',
