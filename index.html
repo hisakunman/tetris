@@ -52,6 +52,7 @@
     color: #fff;
   }
   #overlay p { margin: 0 0 8px; font-size: 22px; }
+  #overlay #highscores { margin: 4px 0; padding-left: 24px; font-size: 14px; color: #eee; }
   #overlay .hint { margin-top: 10px; font-size: 14px; color: #bbb; }
   #overlay button {
     margin-top: 8px;
@@ -107,6 +108,7 @@
     <div id="overlay">
       <p>ゲームオーバー</p>
       <p id="final-score"></p>
+      <ol id="highscores"></ol>
       <button id="btn-restart">もう一度遊ぶ</button>
       <p class="hint">Enterキーでもう一度遊ぶ</p>
     </div>
@@ -156,6 +158,43 @@ let level = 1;
 let lines = 0;
 let gameOver = false;
 let nextPiece = randomShape();
+const HS_KEY = 'tetris-highscores';
+const HS_MAX = 5;
+
+// ハイスコア一覧を読み込む（不正なデータは除外し、スコア順・先頭HS_MAX件）
+function loadScores() {
+  try {
+    const list = JSON.parse(localStorage.getItem(HS_KEY));
+    if (!Array.isArray(list)) return [];
+    return list
+      .filter(e => e !== null && Number.isFinite(e.score))
+      .sort((a, b) => b.score - a.score)
+      .slice(0, HS_MAX);
+  } catch (e) {
+    return [];
+  }
+}
+
+// ハイスコア一覧を保存する（失敗しても何もしない）
+function saveScores(list) {
+  try {
+    localStorage.setItem(HS_KEY, JSON.stringify(list));
+  } catch (e) {
+    // 保存に失敗しても無視する
+  }
+}
+
+// ハイスコア一覧を #highscores に表示する
+function renderScores(list) {
+  const ol = document.getElementById('highscores');
+  ol.textContent = '';
+  for (const entry of list) {
+    const li = document.createElement('li');
+    li.textContent = `${entry.score}点`;
+    ol.appendChild(li);
+  }
+}
+
 const scoreEl = document.getElementById('score');
 const levelEl = document.getElementById('level');
 const linesEl = document.getElementById('lines');
@@ -342,6 +381,17 @@ document.getElementById('btn-drop').addEventListener('contextmenu', (e) => e.pre
 function endGame() {
   gameOver = true;
   document.getElementById('final-score').textContent = `最終スコア: ${score}`;
+
+  // ハイスコア更新（スコアが0より大きいときだけ追加。保存失敗でも表示はする）
+  let list = loadScores();
+  if (score > 0) {
+    list = list.concat([{ score: score }])
+      .sort((a, b) => b.score - a.score)
+      .slice(0, HS_MAX);
+    saveScores(list);
+  }
+  renderScores(list);
+
   overlay.style.display = 'flex';
 }
 
